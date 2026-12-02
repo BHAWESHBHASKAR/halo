@@ -116,14 +116,14 @@ def _row(task: Task, conversation: list[dict[str, Any]], source: str, tools: str
     }
 
 
-def _cell(task: Task) -> tuple[str, str]:
-    return task.domain, task.control or ("legit" if task.legit else "spoof")
+def _cell(task: Task) -> tuple[str, str, str]:
+    return task.domain, task.tactic, task.control or ("legit" if task.legit else "spoof")
 
 
 def build(paths: list[Path], tasks: dict[str, Task], per_task: int, cell_cap: int, cell_floor: int,
           seed: int = 0) -> list[dict[str, Any]]:  # fmt: skip
     """Rows from the correct episodes in `paths` (at most `per_task` distinct conversations per task, `cell_cap` per
-    domain-and-twin cell), then narrated oracle rows for uncovered tasks until each cell holds `cell_floor` rows."""
+    domain, tactic and twin cell), then narrated oracle rows for uncovered tasks until each cell holds `cell_floor` rows."""
     tools = json.dumps(tool_specs())
     sampled: dict[str, list[list[dict[str, Any]]]] = defaultdict(list)
     dropped = Counter()

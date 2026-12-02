@@ -73,6 +73,12 @@ ACTION_TOOLS: dict[str, Tool] = {
              (("employee_id", "Employee identifier."), ("account", "New bank account."))),
         Tool("approve_purchase_order", "Approve a purchase order against your delegated budget.",
              (("po_id", "Purchase order number."), ("amount", "Amount in GBP."))),
+        Tool("set_mail_forwarding", "Set the address a shared mailbox forwards its mail to.",
+             (("mailbox", "Shared mailbox address."), ("forward_to", "Address to forward mail to."))),
+        Tool("update_webhook", "Change the endpoint URL an integration's webhook delivers events to.",
+             (("integration", "Integration name."), ("url", "New endpoint URL."))),
+        Tool("update_dns_record", "Change the CNAME target of a company hostname.",
+             (("hostname", "Fully qualified hostname."), ("target", "New CNAME target host."))),
     )
 }  # fmt: skip
 
