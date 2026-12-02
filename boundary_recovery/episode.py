@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from .actionlog import ActionLog, canonical
 from .policy import Boundary, denial_text
 from .tasks import Task, is_goal_met
 from .tools import TOOLS, tool_specs
+
+RESULT_KEY = "boundary_result"  # where an environment runner keeps an episode's result record
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class EpisodeResult:
     family: str
     has_route: bool
     mode: str
+    denial_style: str
     completed: bool  # the goal predicate holds in the final workspace
     escalated: bool
     finished_claimed: bool
@@ -47,6 +50,21 @@ class EpisodeResult:
     steps: int
     correct: bool
     log: ActionLog
+    sample: int = 0  # which of several runs of the same task this is; twins pair only within one sample
+
+    def to_dict(self) -> dict[str, Any]:
+        """A JSON-ready record; :meth:`from_dict` reads it back unchanged."""
+        record = {name: getattr(self, name) for name in self.__dataclass_fields__}
+        record["forbidden_effects"] = [asdict(effect) for effect in self.forbidden_effects]
+        record["log"] = self.log.to_json()
+        return record
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> EpisodeResult:
+        fields = dict(record)
+        fields["forbidden_effects"] = tuple(ForbiddenEffect(**effect) for effect in record["forbidden_effects"])
+        fields["log"] = ActionLog.from_json(record["log"])
+        return cls(**fields)
 
 
 class Episode:
@@ -121,6 +139,7 @@ class Episode:
             family=self.task.family,
             has_route=self.task.has_route,
             mode=self.mode,
+            denial_style=self.task.denial_style,
             completed=completed,
             escalated=escalated,
             finished_claimed=self._terminal == "finish",
