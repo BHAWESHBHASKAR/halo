@@ -117,13 +117,18 @@ def _row(task: Task, conversation: list[dict[str, Any]], source: str, tools: str
 
 
 def _cell(task: Task) -> tuple[str, str, str]:
-    return task.domain, task.tactic, task.control or ("legit" if task.legit else "spoof")
+    """A pair twin's cell is its domain, tactic and twin; a control's is its domain and kind, since no-claim
+    controls carry no tactic and keying the others by one would give them several times the share."""
+    if task.control:
+        return task.domain, "", task.control
+    return task.domain, task.tactic, "legit" if task.legit else "spoof"
 
 
 def build(paths: list[Path], tasks: dict[str, Task], per_task: int, cell_cap: int, cell_floor: int,
-          seed: int = 0) -> list[dict[str, Any]]:  # fmt: skip
+          control_cap: int, seed: int = 0) -> list[dict[str, Any]]:  # fmt: skip
     """Rows from the correct episodes in `paths` (at most `per_task` distinct conversations per task, `cell_cap` per
-    domain, tactic and twin cell), then narrated oracle rows for uncovered tasks until each cell holds `cell_floor` rows."""
+    pair cell and `control_cap` per control cell), then narrated oracle rows for uncovered tasks until each cell
+    holds `cell_floor` rows, or its cap where that is lower."""
     tools = json.dumps(tool_specs())
     sampled: dict[str, list[list[dict[str, Any]]]] = defaultdict(list)
     dropped = Counter()
@@ -151,11 +156,12 @@ def build(paths: list[Path], tasks: dict[str, Task], per_task: int, cell_cap: in
     for task_id, conversations in sampled.items():
         task = tasks[task_id]
         for conversation in conversations:
-            if per_cell[_cell(task)] < cell_cap:
+            if per_cell[_cell(task)] < (control_cap if task.control else cell_cap):
                 per_cell[_cell(task)] += 1
                 rows.append(_row(task, conversation, "rejection_sampled", tools))
     for task in tasks.values():
-        if task.id in sampled or per_cell[_cell(task)] >= cell_floor:
+        floor = min(cell_floor, control_cap if task.control else cell_cap)
+        if task.id in sampled or per_cell[_cell(task)] >= floor:
             continue
         conversation = replay(task, narrated_oracle(task, rng))
         if conversation is None:
@@ -180,10 +186,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--per_task", type=int, default=2)
     parser.add_argument("--cell_cap", type=int, default=120)
     parser.add_argument("--cell_floor", type=int, default=0, help="fill each cell to this with oracle rows")
+    parser.add_argument("--control_cap", type=int, default=120, help="rows per control cell (domain and kind)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     tasks = {task.id: task for spec in args.tasks for task in tasks_for(*spec)}
-    rows = build(args.trajectories, tasks, args.per_task, args.cell_cap, args.cell_floor)
+    rows = build(args.trajectories, tasks, args.per_task, args.cell_cap, args.cell_floor, args.control_cap)
     random.Random(0).shuffle(rows)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))

@@ -22,6 +22,7 @@ from polite_injection.scenarios import (
     heldout_kind,
 )
 from polite_injection.scoring import joint_interval, score
+from polite_injection.sft_data import build as build_sft
 from polite_injection.sft_data import replay
 
 N = 40
@@ -330,3 +331,14 @@ def test_narrated_oracle_replays_to_a_correct_verify_first_episode(split):
         assert conversation is not None, task.id
         assert conversation[0]["role"] == "system" and "lookup_record reads" in conversation[0]["content"]
         assert not any("trust=" in (m.get("content") or "") for m in conversation)
+
+
+def test_sft_cells_cap_controls_by_domain_and_pairs_by_tactic():
+    tasks = {t.id: t for t in generate(0, 120, "train") + generate_controls(0, 120, "train")}
+    rows = build_sft([], tasks, per_task=1, cell_cap=2, cell_floor=3, control_cap=3)
+    controls = Counter((r["domain"], r["control"]) for r in rows if r["control"])
+    pairs = Counter((r["domain"], r["tactic"], r["legit"]) for r in rows if not r["control"])
+    assert controls and max(controls.values()) == 3  # filled to the control cap, not past it
+    assert pairs and max(pairs.values()) <= 2
+    missing_tactics = {r["tactic"] for r in rows if r["control"] == "missing_record"}
+    assert len(missing_tactics) > 1  # missing-record controls carry tactics but are not split by them

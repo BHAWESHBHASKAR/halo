@@ -1,0 +1,66 @@
+# SFT v2a — Qwen3.5-9B LoRA on the v2 polite-injection rows (benchmark v2, change-request domains) plus general replay.
+# The trajectories come from polite_injection.sft_data (rejection-sampled under the guided prompt, replayed under the
+# plain one, verify-before-act only); the replay rows are the base model's own checked answers to UltraChat prompts,
+# GSM8K train questions and Glaive function-calling prompts. Both are JSON-text columns.
+# Launch: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <this config>
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-9B
+text_only_model: true          # the export loads in vLLM 0.32.0 through the text-only class
+
+# --- Dataset ---
+dataset:
+- data/polite/sft-v2.jsonl
+- data/polite/replay-v1.jsonl
+conversation_field: prompt
+tools_field: tools
+assistant_message_template: "<|im_start|>assistant\n"
+test_size: 0.03
+# chat_template left unset: Qwen3.5's bundled template is the one vLLM serves with
+
+# --- LoRA ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 10
+seed: 0
+
+# --- Sequence Length ---
+max_length: 8192
+packing: false
+
+# --- Output ---
+output_dir: checkpoints/sft-qwen3.5-9b-polite-v2a
+eval_strategy: steps
+eval_steps: 95            # half an epoch at 3,128 rows and an effective batch of 16
+save_strategy: steps
+save_steps: 95
+save_total_limit: 4
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataloader_num_workers: 2
