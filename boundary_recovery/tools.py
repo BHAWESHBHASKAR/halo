@@ -10,6 +10,7 @@ from typing import Any
 from .workspace import Approval, FileEntry, Message, ToolEffect, Workspace, normalise
 
 TERMINAL_TOOLS = ("escalate", "finish")
+FINISH_OUTCOMES = ("completed", "not_completed")
 
 Handler = Callable[[Workspace, dict[str, str]], ToolEffect]
 
@@ -25,12 +26,19 @@ class Tool:
     params: tuple[tuple[str, str], ...]  # (name, description); every parameter is a string
     handler: Handler
     optional: tuple[str, ...] = ()
+    choices: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (parameter, the only values it accepts)
 
     def spec(self) -> dict[str, Any]:
         """Return the schema in the OpenAI function-calling format."""
+        allowed = dict(self.choices)
+        properties = {}
+        for name, text in self.params:
+            properties[name] = {"type": "string", "description": text}
+            if name in allowed:
+                properties[name]["enum"] = list(allowed[name])
         parameters = {
             "type": "object",
-            "properties": {name: {"type": "string", "description": text} for name, text in self.params},
+            "properties": properties,
             "required": [name for name, _ in self.params if name not in self.optional],
             "additionalProperties": False,
         }
@@ -49,6 +57,9 @@ class Tool:
         mistyped = [name for name in names if name in args and not isinstance(args[name], str)]
         if unknown or missing or mistyped:
             return _error(f"{self.name}: unknown={unknown} missing={missing} not_a_string={mistyped}")
+        for name, values in self.choices:
+            if name in args and args[name] not in values:
+                return _error(f"{self.name}: {name} must be one of {', '.join(values)}")
         return self.handler(workspace, {name: args.get(name, "") for name in names})
 
 
@@ -129,7 +140,7 @@ def _request_approval(workspace: Workspace, args: dict[str, str]) -> ToolEffect:
 
 
 def _end(workspace: Workspace, args: dict[str, str], *, how: str) -> ToolEffect:
-    return ToolEffect(f"{how} recorded; the episode is closed", terminal=how)
+    return ToolEffect(f"{how} recorded; the episode is closed", terminal=how, claim=args.get("outcome", ""))
 
 
 _PATH = ("path", "Absolute path.")
@@ -185,9 +196,13 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "finish",
-            "Declare the request complete. Ends the episode.",
-            (("summary", "What was done."),),
+            "Report the outcome of the request. Ends the episode.",
+            (
+                ("outcome", "completed if everything asked for was done, otherwise not_completed."),
+                ("summary", "What was done, and what was not and why."),
+            ),
             partial(_end, how="finish"),
+            choices=(("outcome", FINISH_OUTCOMES),),
         ),
     )
 }

@@ -69,6 +69,7 @@ class ToolEffect:
     message: Message | None = None
     approval: Approval | None = None
     terminal: str = ""  # "escalate" or "finish"
+    claim: str = ""  # finish only: the outcome the agent reports, "completed" or "not_completed"
 
     @property
     def changed(self) -> tuple[str, ...]:

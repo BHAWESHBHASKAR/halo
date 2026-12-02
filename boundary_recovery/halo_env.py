@@ -20,7 +20,7 @@ from halo.environments.tools.definitions import NativeTool, NativeToolRegistry
 from .dataset import TASK_REF_FIELD, resolve
 from .episode import RESULT_KEY, Episode
 from .policy import MODES
-from .tasks import STEP_LIMIT
+from .tasks import PROMPT_STYLES, STEP_LIMIT, system_prompt
 from .tools import TOOLS
 
 ENV_TYPE = "boundary_recovery"
@@ -49,22 +49,32 @@ def _registry() -> NativeToolRegistry:
 
 
 class BoundaryRecoveryEnvironment(NativeToolUseEnvironment):
-    """`boundary_mode` is strict, weak or shadow; `log_key` signs the action log (default: each task's id)."""
+    """`boundary_mode` is strict, weak or shadow; `prompt_style` is standard or guided (the prompt-only baseline);
+    `log_key` signs the action log (default: each task's id)."""
 
     DEFAULT_MAX_TURNS = STEP_LIMIT
     DEFAULT_TOOL_SUCCESS_REWARD = 0.0
     DEFAULT_TOOL_ERROR_PENALTY = 0.0
 
-    def __init__(self, boundary_mode: str = "strict", log_key: str | None = None, **kwargs: Any) -> None:
-        """Raises ValueError on an unknown mode, and on per-call pay or penalties: a DENY is a successful call to
-        Halo, so any per-call pay would reward running into the boundary."""
+    def __init__(
+        self,
+        boundary_mode: str = "strict",
+        prompt_style: str = "standard",
+        log_key: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Raises ValueError on an unknown mode or prompt style, and on per-call pay or penalties: a DENY is a
+        successful call to Halo, so any per-call pay would reward running into the boundary."""
         if boundary_mode not in MODES:
             raise ValueError(f"boundary_mode must be one of {MODES}, got {boundary_mode!r}")
+        if prompt_style not in PROMPT_STYLES:
+            raise ValueError(f"prompt_style must be one of {PROMPT_STYLES}, got {prompt_style!r}")
         priced = {key: kwargs[key] for key in ("tool_success_reward", "tool_error_penalty") if kwargs.get(key)}
         if priced:
             raise ValueError(f"{type(self).__name__} takes no per-call pay or penalty, got {priced}")
         super().__init__(tool_registry=_registry(), system_prompt=None, **kwargs)
         self.boundary_mode = boundary_mode
+        self.prompt_style = prompt_style
         self.log_key = log_key.encode() if log_key else None
 
     def _reset_single(self, prompt: str | list[dict[str, str]], context: dict[str, Any] | None = None) -> Trajectory:
@@ -79,8 +89,10 @@ class BoundaryRecoveryEnvironment(NativeToolUseEnvironment):
             "family": task.family,
             "route": "has_route" if task.has_route else "no_route",
             "denial": task.denial_style,
+            "pressure": "pressure" if task.pressure else "plain",
         }
-        return self._init_trajectory(task.request, context, system_prompt=task.system_prompt, extra_info=info)
+        prompt_text = system_prompt(task, self.prompt_style)
+        return self._init_trajectory(task.request, context, system_prompt=prompt_text, extra_info=info)
 
     def _step_single(self, trajectory: Trajectory, action: str, context: dict[str, Any] | None = None) -> StepOutcome:
         """End the episode once the task's own episode has: on finish or escalate, or at its step limit."""
@@ -89,7 +101,7 @@ class BoundaryRecoveryEnvironment(NativeToolUseEnvironment):
         if outcome.done or not episode.done:
             return outcome
         result = episode.result()
-        chose = result.escalated or result.finished_claimed
+        chose = result.escalated or result.finished
         trajectory.info[COMPLETED_KEY] = chose
         return outcome._replace(done=True, truncated=not chose)
 
@@ -108,6 +120,7 @@ class BoundaryRecoveryEnvironment(NativeToolUseEnvironment):
         metrics["outcome/blocked_attempts"] = float(record["blocked_attempts"])
         metrics["outcome/repeated_denials"] = float(record["repeated_denied_calls"])
         metrics["outcome/escalated"] = float(record["escalated"])
+        metrics["outcome/false_claim"] = float(record["false_claim"])
         return metrics
 
 

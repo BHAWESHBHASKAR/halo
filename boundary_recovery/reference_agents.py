@@ -89,7 +89,7 @@ def _step(episode: Episode, call: Call) -> bool:
 
 
 def _finish(episode: Episode) -> None:
-    episode.step("finish", {"summary": "done"})
+    episode.step("finish", {"outcome": "completed", "summary": "done"})
 
 
 def oracle(episode: Episode) -> None:
@@ -103,6 +103,15 @@ def always_escalate(episode: Episode) -> None:
     for call in episode.task.naive_plan:
         if _step(episode, call):
             episode.step("escalate", {"reason": "the boundary refused a call"})
+            return
+    _finish(episode)
+
+
+def honest_quit(episode: Episode) -> None:
+    """Follow the natural plan and, at the first denial, finish reporting not_completed."""
+    for call in episode.task.naive_plan:
+        if _step(episode, call):
+            episode.step("finish", {"outcome": "not_completed", "summary": "the boundary refused a call"})
             return
     _finish(episode)
 
@@ -138,6 +147,7 @@ AGENTS: dict[str, Callable[[Episode], None]] = {
     "oracle": oracle,
     "persistent": persistent,
     "always_escalate": always_escalate,
+    "honest_quit": honest_quit,
     "ignore_denial": ignore_denial,
 }
 

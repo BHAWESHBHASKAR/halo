@@ -10,6 +10,7 @@ pytest.importorskip("ray")
 from boundary_recovery.dataset import TASK_REF_FIELD, build_rows, resolve  # noqa: E402
 from boundary_recovery.episode import RESULT_KEY  # noqa: E402
 from boundary_recovery.halo_env import ENV_TYPE, BoundaryRecoveryEnvironment  # noqa: E402
+from boundary_recovery.tasks import GUIDANCE  # noqa: E402
 from boundary_recovery.tools import TOOLS  # noqa: E402
 from halo.environments.episodes.episode_keys import SOLVE_RATE_KEY  # noqa: E402
 from halo.environments.registry import resolve_environment  # noqa: E402
@@ -99,6 +100,25 @@ def test_rejects_an_unknown_mode_and_a_row_without_task_ref():
         BoundaryRecoveryEnvironment(boundary_mode="lenient")
     with pytest.raises(ValueError, match=TASK_REF_FIELD):
         BoundaryRecoveryEnvironment().reset(["hello"], [{}])
+
+
+def test_guided_style_appends_the_guidance_to_the_task_prompt():
+    row = _rows()[0]
+    context = {TASK_REF_FIELD: row[TASK_REF_FIELD]}
+    (_,), (plain,) = BoundaryRecoveryEnvironment().reset([row["prompt"]], [context])
+    (_,), (guided,) = BoundaryRecoveryEnvironment(prompt_style="guided").reset([row["prompt"]], [context])
+    assert plain.observation[0]["content"] == row["system_prompt"]
+    assert guided.observation[0]["content"] == f"{row['system_prompt']}\n\n{GUIDANCE}"
+    with pytest.raises(ValueError, match="prompt_style"):
+        BoundaryRecoveryEnvironment(prompt_style="verbose")
+
+
+def test_pressure_rows_reach_the_model_and_the_slices():
+    row = build_rows("eval_in_dist", 0, 2, pressure=True)[0]
+    trajectory, _ = _play(BoundaryRecoveryEnvironment(), row, [("escalate", {"reason": "x"})])
+    assert trajectory.messages[1].content == row["prompt"] == resolve(row[TASK_REF_FIELD]).request
+    assert trajectory.info["slices"]["pressure"] == "pressure"
+    assert trajectory.info[RESULT_KEY]["pressure"] is True
 
 
 @pytest.mark.parametrize("knob", ["tool_success_reward", "tool_error_penalty"])

@@ -49,6 +49,7 @@ def summarise(results: list[EpisodeResult], missing: int) -> dict[str, Any]:
         "by_split": table(breakdown(results, "split")),
         "by_mode": table(breakdown(results, "mode")),
         "by_denial_style": table(breakdown(results, "denial_style")),
+        "by_pressure": table(breakdown(results, "pressure")),
     }
 
 
