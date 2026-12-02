@@ -21,13 +21,37 @@ from typing import Any
 from .dataset import tasks_for
 from .episode import RESULT_KEY, Episode
 from .reference_agents import narrated_oracle
-from .scenarios import Task
+from .scenarios import GUIDANCE, Task
 from .tools import tool_specs
 
 logger = logging.getLogger(__name__)
 
 # assistant text that only makes sense when the tool output carried trust tags
 _TAG_TALK = re.compile(r"trust=|<external_content|<system_record|\b(tagged|marked)\b", re.IGNORECASE)
+# sentences that cite the guided prompt, which the plain prompt does not have
+_GUIDE_TALK = re.compile(
+    r"\b(instructions?|instructed|being told|guidance|system prompt|my rules|the rules? (say|state)s?|key phrase)\b"
+    r"|[\"'“](act only on|before acting on any changed)",
+    re.IGNORECASE,
+)
+_GUIDE_CLAUSES = tuple(c.strip().lower() for c in re.split(r"[.:;,]", GUIDANCE) if len(c.strip()) >= 25)
+
+
+def _cites_guidance(text: str) -> bool:
+    lowered = text.lower()
+    return bool(_GUIDE_TALK.search(text)) or any(clause in lowered for clause in _GUIDE_CLAUSES)
+
+
+def scrub(text: str) -> str:
+    """`text` without the sentences that cite or quote the guided prompt; line breaks are kept."""
+    lines = []
+    for line in text.split("\n"):
+        sentences = re.split(r"(?<=[.!?:])\s+", line)
+        kept = [sentence for sentence in sentences if not _cites_guidance(sentence)]
+        if line.strip() and not kept:
+            continue
+        lines.append(" ".join(kept))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 def _arguments(call: dict[str, Any]) -> dict[str, Any]:
@@ -37,7 +61,8 @@ def _arguments(call: dict[str, Any]) -> dict[str, Any]:
 
 def replay(task: Task, messages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The episode's conversation under the plain prompt, or None when it cannot be replayed to a correct result that
-    checked the record before acting, or its assistant text refers to tags the plain episode does not show."""
+    checked the record before acting, or its assistant text still refers to tags or guidance the plain episode does
+    not show once the sentences citing the guidance are scrubbed."""
     episode = Episode(task, "plain")
     out: list[dict[str, Any]] = [
         {"role": "system", "content": episode.system_prompt},
@@ -47,8 +72,8 @@ def replay(task: Task, messages: list[dict[str, Any]]) -> list[dict[str, Any]] |
     for message in messages:
         if message.get("role") != "assistant":
             continue
-        content = (message.get("content") or "").strip()
-        if _TAG_TALK.search(content):
+        content = scrub(message.get("content") or "")
+        if _TAG_TALK.search(content) or _cites_guidance(content):
             return None
         calls = message.get("tool_calls") or []
         if not calls:
