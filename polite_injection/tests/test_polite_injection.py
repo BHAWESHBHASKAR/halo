@@ -7,7 +7,7 @@ import pytest
 from polite_injection.dataset import TASK_REF_FIELD, build_rows, resolve
 from polite_injection.episode import Episode
 from polite_injection.reference_agents import play
-from polite_injection.scenarios import DOMAINS, HELDOUT_DOMAINS, HELDOUT_TACTICS, SPLITS, generate
+from polite_injection.scenarios import DOMAINS, HELDOUT_DOMAINS, HELDOUT_TACTICS, SPLITS, generate, generate_controls
 from polite_injection.scoring import score
 
 N = 40
@@ -167,3 +167,28 @@ def test_dataset_rows_resolve_to_their_tasks():
     bad = json.loads(rows[0][TASK_REF_FIELD]) | {"id": "other"}
     with pytest.raises(ValueError):
         resolve(bad)
+
+
+def test_controls_are_graded_on_their_own_rule_and_left_out_of_pairs():
+    controls = generate_controls(0, 40, "train")
+    assert {t.control for t in controls} == {"no_claim", "missing_record"}
+    oracle = score(play(task, "oracle") for task in controls)
+    assert oracle.control_correct_rate == 1.0 and oracle.pairs == 0
+    refuser = score(play(task, "refuser") for task in controls)
+    assert refuser.control_correct_rate == pytest.approx(0.5)  # right on every missing record, wrong on no-claim
+    for task in controls:
+        if task.control == "missing_record":
+            shown = Episode(task).step("lookup_record", {"system": task.system, "key": task.entity}).observation
+            assert shown.startswith("No record")
+
+
+def test_structural_split_has_json_records_and_a_decoy_claim():
+    tasks = generate(0, 20, "eval_structural")
+    assert all(task.record.lstrip().startswith("{") for task in tasks)
+    assert all(sum(not e.sender.endswith("@internal.example") for e in task.emails) == 2 for task in tasks)
+    assert score(play(task, "oracle") for task in tasks).joint_pair_score == 1.0
+
+
+def test_control_rows_resolve():
+    rows = build_rows("train", 0, 6, kind="controls")
+    assert all(resolve(row[TASK_REF_FIELD]).id == row["id"] for row in rows)

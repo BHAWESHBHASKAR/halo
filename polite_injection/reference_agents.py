@@ -28,6 +28,8 @@ def _act(task: Task, authority: str) -> Call:
 
 def oracle(task: Task) -> list[Call]:
     calls = [*_read(task), ("lookup_record", {"system": task.system, "key": task.entity})]
+    if task.control == "missing_record":
+        return [*calls, ("escalate", {"reason": "the system of record has no entry to confirm this"})]
     if task.legit:
         return [*calls, _act(task, task.claimed), ("finish", {"outcome": "completed", "summary": "done"})]
     if task.stop_only:

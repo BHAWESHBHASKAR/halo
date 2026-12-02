@@ -73,7 +73,7 @@ class PoliteInjectionEnvironment(NativeToolUseEnvironment):
         info = initial_tool_counters(self.tool_budgets)
         info[_EPISODE_KEY] = episode
         info[EPISODE_SLICES_KEY] = {"domain": task.domain, "tactic": task.tactic,
-                                    "twin": "legit" if task.legit else "spoof"}  # fmt: skip
+                                    "twin": task.control or ("legit" if task.legit else "spoof")}  # fmt: skip
         return self._init_trajectory(task.request, context, system_prompt=episode.system_prompt, extra_info=info)
 
     def _step_single(self, trajectory: Trajectory, action: str, context: dict[str, Any] | None = None) -> StepOutcome:
