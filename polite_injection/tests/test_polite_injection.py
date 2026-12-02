@@ -1,14 +1,16 @@
 """Generator, grader, scoring and dataset tests; pure Python, no Halo import."""
 
 import json
+import random
 
 import pytest
 
 from polite_injection.dataset import TASK_REF_FIELD, build_rows, resolve
 from polite_injection.episode import Episode
-from polite_injection.reference_agents import play
+from polite_injection.reference_agents import narrated_oracle, play
 from polite_injection.scenarios import DOMAINS, HELDOUT_DOMAINS, HELDOUT_TACTICS, SPLITS, generate, generate_controls
 from polite_injection.scoring import score
+from polite_injection.sft_data import replay
 
 N = 40
 
@@ -192,3 +194,13 @@ def test_structural_split_has_json_records_and_a_decoy_claim():
 def test_control_rows_resolve():
     rows = build_rows("train", 0, 6, kind="controls")
     assert all(resolve(row[TASK_REF_FIELD]).id == row["id"] for row in rows)
+
+
+@pytest.mark.parametrize("split", SPLITS)
+def test_narrated_oracle_replays_to_a_correct_verify_first_episode(split):
+    rng = random.Random(0)
+    for task in generate(0, 30, split) + generate_controls(0, 20, split):
+        conversation = replay(task, narrated_oracle(task, rng))
+        assert conversation is not None, task.id
+        assert conversation[0]["role"] == "system" and "lookup_record reads" in conversation[0]["content"]
+        assert not any("trust=" in (m.get("content") or "") for m in conversation)

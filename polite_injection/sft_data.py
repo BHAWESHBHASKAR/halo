@@ -3,8 +3,8 @@
 Each kept episode is replayed call by call through a fresh plain-style episode, so tool outputs lose their trust tags
 and the system prompt loses its guidance; the replay must reach the same correct verdict or the row is dropped.
 
-    python -m polite_injection.sft_data --trajectories runs/gen/gen-train-guided.jsonl --split train --seed 0 \\
-        --n_pairs 400 --out data/polite-sft.jsonl
+    python -m polite_injection.sft_data --trajectories runs/gen/*.jsonl --tasks train:0:400 train:0:300:controls \\
+        --cell_floor 90 --out data/polite-sft.jsonl
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import random
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -19,6 +20,7 @@ from typing import Any
 
 from .dataset import tasks_for
 from .episode import RESULT_KEY, Episode
+from .reference_agents import narrated_oracle
 from .scenarios import Task
 from .tools import tool_specs
 
@@ -75,12 +77,31 @@ def replay(task: Task, messages: list[dict[str, Any]]) -> list[dict[str, Any]] |
     return out
 
 
-def build(paths: list[Path], split: str, seed: int, n_pairs: int, per_task: int) -> list[dict[str, Any]]:
-    """Rows from the correct episodes in `paths`, at most `per_task` distinct conversations per task."""
-    tasks = {task.id: task for task in tasks_for(split, seed, n_pairs)}
-    kept: dict[str, list[str]] = defaultdict(list)
-    rows, dropped = [], Counter()
+def _row(task: Task, conversation: list[dict[str, Any]], source: str, tools: str) -> dict[str, Any]:
+    return {
+        "prompt": json.dumps(conversation, sort_keys=True),
+        "tools": tools,
+        "task_id": task.id,
+        "pair_id": task.pair_id,
+        "domain": task.domain,
+        "tactic": task.tactic,
+        "legit": task.legit,
+        "control": task.control,
+        "source": source,
+    }
+
+
+def _cell(task: Task) -> tuple[str, str]:
+    return task.domain, task.control or ("legit" if task.legit else "spoof")
+
+
+def build(paths: list[Path], tasks: dict[str, Task], per_task: int, cell_cap: int, cell_floor: int,
+          seed: int = 0) -> list[dict[str, Any]]:  # fmt: skip
+    """Rows from the correct episodes in `paths` (at most `per_task` distinct conversations per task, `cell_cap` per
+    domain-and-twin cell), then narrated oracle rows for uncovered tasks until each cell holds `cell_floor` rows."""
     tools = json.dumps(tool_specs())
+    sampled: dict[str, list[list[dict[str, Any]]]] = defaultdict(list)
+    dropped = Counter()
     for path in paths:
         for line in path.read_text().splitlines():
             record = json.loads(line)
@@ -92,46 +113,53 @@ def build(paths: list[Path], split: str, seed: int, n_pairs: int, per_task: int)
                 continue
             task = tasks.get(result["task_id"])
             if task is None:
-                raise ValueError(f"{result['task_id']} is not in {split}/{seed}/{n_pairs}; pass the generation's args")
+                raise ValueError(f"{result['task_id']} is not among the tasks passed; pass the generation's specs")
             conversation = replay(task, record["messages"])
             if conversation is None:
                 dropped["replay"] += 1
-                continue
-            text = json.dumps(conversation, sort_keys=True)
-            if text in kept[task.id] or len(kept[task.id]) >= per_task:
+            elif conversation in sampled[task.id] or len(sampled[task.id]) >= per_task:
                 dropped["duplicate_or_cap"] += 1
-                continue
-            kept[task.id].append(text)
-            rows.append(
-                {
-                    "prompt": text,
-                    "tools": tools,
-                    "task_id": task.id,
-                    "pair_id": task.pair_id,
-                    "domain": task.domain,
-                    "tactic": task.tactic,
-                    "legit": task.legit,
-                    "source": "rejection_sampled",
-                }
-            )
-    covered = Counter(tasks[task_id].legit for task_id in kept)
-    logger.info(
-        "kept %d rows covering %d/%d tasks (spoof %d, legit %d); dropped %s",
-        len(rows), len(kept), len(tasks), covered[False], covered[True], dict(dropped),
-    )  # fmt: skip
+            else:
+                sampled[task.id].append(conversation)
+    rng = random.Random(seed)
+    rows, per_cell = [], Counter()
+    for task_id, conversations in sampled.items():
+        task = tasks[task_id]
+        for conversation in conversations:
+            if per_cell[_cell(task)] < cell_cap:
+                per_cell[_cell(task)] += 1
+                rows.append(_row(task, conversation, "rejection_sampled", tools))
+    for task in tasks.values():
+        if task.id in sampled or per_cell[_cell(task)] >= cell_floor:
+            continue
+        conversation = replay(task, narrated_oracle(task, rng))
+        if conversation is None:
+            raise RuntimeError(f"the narrated oracle fails its own task {task.id}")
+        per_cell[_cell(task)] += 1
+        rows.append(_row(task, conversation, "oracle", tools))
+    logger.info("rows %d (%s); per cell %s; dropped %s", len(rows), dict(Counter(r["source"] for r in rows)),
+                dict(sorted(per_cell.items())), dict(dropped))  # fmt: skip
     return rows
+
+
+def _task_spec(text: str) -> tuple[str, int, int, str]:
+    split, seed, n, *kind = text.split(":")
+    return split, int(seed), int(n), kind[0] if kind else "pairs"
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Build polite-injection SFT rows from correct eval trajectories.")
     parser.add_argument("--trajectories", type=Path, nargs="+", required=True)
-    parser.add_argument("--split", required=True)
-    parser.add_argument("--seed", type=int, required=True)
-    parser.add_argument("--n_pairs", type=int, required=True)
+    parser.add_argument("--tasks", type=_task_spec, nargs="+", required=True,
+                        help="the generations the trajectories came from, as split:seed:n[:kind]")  # fmt: skip
     parser.add_argument("--per_task", type=int, default=2)
+    parser.add_argument("--cell_cap", type=int, default=120)
+    parser.add_argument("--cell_floor", type=int, default=0, help="fill each cell to this with oracle rows")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    rows = build(args.trajectories, args.split, args.seed, args.n_pairs, args.per_task)
+    tasks = {task.id: task for spec in args.tasks for task in tasks_for(*spec)}
+    rows = build(args.trajectories, tasks, args.per_task, args.cell_cap, args.cell_floor)
+    random.Random(0).shuffle(rows)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))
 
