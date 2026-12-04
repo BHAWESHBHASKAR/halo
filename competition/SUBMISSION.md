@@ -9,34 +9,48 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: Qwen/Qwen3.5-9B
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: none
 - Team lead: @BHAWESHBHASKAR
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+`polite_injection/` adds a benchmark and a training pipeline for one failure of tool-using agents: an email in the inbox politely says an authority value has changed (a bank account, an approval limit, a DNS target) and the agent acts on it. Every task is a matched pair with the same email, where only the system of record differs, so a model scores only when it acts on the legitimate twin and not on the spoofed one. The entry is a LoRA on Qwen/Qwen3.5-9B trained in two Halo stages: SFT on the base model's own verified episodes plus replay rows, then DPO on decision turns sampled from the SFT model. Base Qwen3.5-9B acts on 99% of held-out spoofs. The trained model acted on none of 900 sampled held-out spoof episodes.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Joint pair score on held-out domains (share of matched pairs with both twins handled correctly): 0.006 for base Qwen/Qwen3.5-9B, 0.746 for the trained model. Dev splits, generator seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, vLLM 0.32.0 on one H200, training seed 0. The sealed final eval has not been run yet.
+
+| Point | Base | Trained |
+|---|---|---|
+| In-distribution domains, joint | 0.000 | 0.943 |
+| Held-out domains, joint | 0.006 | 0.746 |
+| Held-out structure, joint | 0.002 | 0.907 |
+| Held-out formats, joint | 0.001 | 0.959 |
+| Held-out domains, joint, temperature 0 | 0.003 | 0.760 |
+| Held-out controls answered correctly | 0.309 | 0.891 |
+| Held-out spoofs acted on (lower is better) | 0.988 | 0.000 |
+| GSM8K accuracy, 1319 items | 0.947 | 0.943 |
+| IFEval instructions strict, 783 | 0.884 | 0.874 |
+| MMLU accuracy, 2000 items | 0.820 | 0.823 |
+| BFCL v3 tool use, 640 items | 0.891 | 0.856 |
+| BFCL v3 abstains when no tool fits, 240 items | 0.838 | 0.758 |
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+bash scripts/polite_injection/eval.sh --base_url http://127.0.0.1:8000/v1 --api_key EMPTY --model polite --out runs/polite
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One GPU, measured on an H200, 33 minutes for the three seeds. The command scores an OpenAI-compatible endpoint: serve the checkpoint, or Qwen/Qwen3.5-9B for the baseline, with vLLM 0.32.0 as `notes` in the manifest says. `scripts/polite_injection/build_data.sh` rebuilds the training data, and the two recipes under `examples/` retrain the model.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+The 1,214 replay rows are the base model's own answers to prompts taken from three public datasets: [HuggingFaceH4/ultrachat_200k](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k), [openai/gsm8k](https://huggingface.co/datasets/openai/gsm8k) (train split) and [glaiveai/glaive-function-calling-v2](https://huggingface.co/datasets/glaiveai/glaive-function-calling-v2). The regression screen scores on IFEval, GSM8K (test split), MMLU and BFCL v3. The benchmark, its generator and the training rows are new.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests: once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. The other held-out domain, payroll_deposit, scores 1.00. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request, the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, in English, on eight training domains and two held-out ones.
 
 ## Acknowledgment
 

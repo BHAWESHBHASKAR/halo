@@ -37,7 +37,7 @@ def read_results(paths: list[Path]) -> tuple[list[EpisodeResult], int]:
 def summarise(results: list[EpisodeResult], missing: int) -> dict[str, Any]:
     summary: dict[str, Any] = {"overall": asdict(score(results)), "episodes_without_result": missing,
                                "joint_interval_95": list(joint_interval(results))}  # fmt: skip
-    for field in ("domain", "tactic", "split", "prompt_style", "heldout_kind"):
+    for field in ("domain", "tactic", "split", "prompt_style", "heldout_kind", "phrasing", "absence", "layout"):
         summary[f"by_{field}"] = {name: asdict(value) for name, value in breakdown(results, field).items()}
     return summary
 

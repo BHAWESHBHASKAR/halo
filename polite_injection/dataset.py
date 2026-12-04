@@ -15,19 +15,22 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .scenarios import SPLITS, Task, generate, generate_controls
+from .scenarios import BINDING_KINDS, SPLITS, Task, generate, generate_binding, generate_controls
 
 logger = logging.getLogger(__name__)
 
 TASK_REF_FIELD = "task_ref"
-KINDS = ("pairs", "controls")
+KINDS = ("pairs", "controls", *BINDING_KINDS)
 
 
 @lru_cache(maxsize=16)
 def tasks_for(split: str, seed: int, n_pairs: int, kind: str = "pairs") -> tuple[Task, ...]:
-    """`n_pairs` matched pairs, or for kind "controls" that many single control tasks."""
+    """`n_pairs` matched pairs, for kind "controls" that many single control tasks, and for a binding kind that many
+    pairs from `generate_binding`."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
+    if kind in BINDING_KINDS:
+        return tuple(generate_binding(seed, n_pairs, split, kind))
     return tuple(generate(seed, n_pairs, split) if kind == "pairs" else generate_controls(seed, n_pairs, split))
 
 

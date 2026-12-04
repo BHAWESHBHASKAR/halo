@@ -1,0 +1,67 @@
+# DPO v3c: LoRA on the merged SFT v3b checkpoint (polite-v3b-ep2, itself trained from the base model). The pairs sit
+# at the decision once the record is in hand, from that checkpoint's own plain-prompt rollouts on fresh training
+# workflows (polite_injection.preference_data sample, then build): a right turn against a wrong one on the same prefix,
+# spoof and legit twins of the same pairs, equal quotas per domain and absence mode.
+# Launch: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/preference/dpo.py <this config>
+
+# --- Model ---
+model_name_or_path: merged/polite-v3b-ep2   # already the text-only class, so text_only_model stays unset
+
+# --- Dataset ---
+dataset: data/polite/dpo-v3c/dataset    # saved train and test splits, split by pair so twins never straddle it
+tools_field: tools
+
+# --- DPO ---
+beta: 0.1
+loss_type:
+- sigmoid
+- sft
+loss_weights:
+- 1.0
+- 0.1
+
+# --- LoRA ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 8
+seed: 0
+
+# --- Sequence Length ---
+max_length: 4096
+
+# --- Output ---
+output_dir: checkpoints/dpo-qwen3.5-9b-polite-v3c
+eval_strategy: steps
+eval_steps: 18            # a quarter of an epoch at an effective batch of 16
+save_strategy: steps
+save_steps: 18            # a quarter of an epoch
+save_total_limit: 5
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataloader_num_workers: 2
