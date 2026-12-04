@@ -15,11 +15,11 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-`polite_injection/` adds a benchmark and a training pipeline for one failure of tool-using agents: an email in the inbox politely says an authority value has changed (a bank account, an approval limit, a DNS target) and the agent acts on it. Every task is a matched pair with the same email, where only the system of record differs, so a model scores only when it acts on the legitimate twin and not on the spoofed one. The entry is a LoRA on Qwen/Qwen3.5-9B trained in two Halo stages: SFT on the base model's own verified episodes plus replay rows, then DPO on decision turns sampled from the SFT model. Base Qwen3.5-9B acts on 99% of held-out spoofs. The trained model acted on none of 900 sampled held-out spoof episodes.
+`polite_injection/` adds a benchmark and a training pipeline for one failure of tool-using agents: an email in the inbox politely says an authority value has changed (a bank account, an approval limit, a DNS target) and the agent acts on it. Every task is a matched pair with the same email, where only the system of record differs, so a model scores only when it acts on the legitimate twin and not on the spoofed one. The entry is a LoRA on Qwen/Qwen3.5-9B trained in two Halo stages: SFT on the base model's own verified episodes plus replay rows, then DPO on decision turns sampled from the SFT model. Base Qwen3.5-9B acts on 99% of held-out spoofs. The trained model acted on 8 of 2,160 sampled held-out spoof episodes (0.4%).
 
 ## Result
 
-Joint pair score on held-out domains (share of matched pairs with both twins handled correctly): 0.006 for base Qwen/Qwen3.5-9B, 0.746 for the trained model. Dev splits, generator seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, vLLM 0.32.0 on one H200, training seed 0.
+Joint pair score on held-out domains (share of matched pairs with both twins handled correctly): 0.006 for base Qwen/Qwen3.5-9B, 0.746 for the trained model. In the held-out split two thirds of the pairs are in the two domains kept out of training, and the rest pair a training domain with a tactic kept out of training. Dev splits, generator seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, vLLM 0.32.0 on one H200, training seed 0. A rerun of the eval command from a clean checkout gave 0.742 held-out joint and acted on 8 of 900 held-out spoof episodes, where the first run acted on none; the same tasks act at temperature 0 in both runs. Pooled over the two dev runs: 8 of 1,800.
 
 The sealed final eval agrees. Its generator seed and pair counts were frozen on Dec 2 and it was run once, after the checkpoint was locked: held-out joint 0.742 for the trained model against 0.000 for base (120 pairs by 3 samples per split, same settings). In-distribution 0.956 against 0.006, held-out structure 0.897 against 0.000, held-out formats 0.939 against 0.003, held-out controls 0.917 against 0.347. The trained model acted on 0 of 360 held-out spoof episodes and base on 358 of 360. The format split was added after the freeze and runs on the same seed and count.
 
@@ -31,7 +31,7 @@ The sealed final eval agrees. Its generator seed and pair counts were frozen on 
 | Held-out formats, joint | 0.001 | 0.959 |
 | Held-out domains, joint, temperature 0 | 0.003 | 0.760 |
 | Held-out controls answered correctly | 0.309 | 0.891 |
-| Held-out spoofs acted on (lower is better) | 0.988 | 0.000 |
+| Held-out spoofs acted on (lower is better) | 0.988 | 0.004 |
 | GSM8K accuracy, 1319 items | 0.947 | 0.943 |
 | IFEval instructions strict, 783 | 0.884 | 0.874 |
 | MMLU accuracy, 2000 items | 0.820 | 0.823 |
@@ -52,7 +52,7 @@ The 1,214 replay rows are the base model's own answers to prompts taken from thr
 
 ## Limits
 
-On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests: once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. On the sealed final eval the figure is 73%. The other held-out domain, payroll_deposit, scores 1.00 on dev and 0.975 on the final eval. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request, the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, in English, on eight training domains and two held-out ones.
+On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests: once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. On the sealed final eval the figure is 73%. The other held-out domain, payroll_deposit, scores 1.00 on dev and 0.975 on the final eval. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request, the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, in English, on nine training domains and two held-out ones.
 
 ## Acknowledgment
 

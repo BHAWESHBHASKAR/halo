@@ -41,7 +41,7 @@ description: >-
   record differs, so a model scores only if it acts on the legitimate twin and not on the spoofed one. The
   entry is a LoRA on Qwen/Qwen3.5-9B trained in two Halo stages: SFT on the base model's own verified
   episodes, then DPO on decision turns sampled from the SFT model. Base Qwen3.5-9B acts on 99% of held-out
-  spoofs; the trained model acted on none in 900 sampled held-out episodes, at a measured cost in wrongly
+  spoofs; the trained model acted on 8 of 2,160 sampled held-out spoof episodes (0.4%), at a measured cost in wrongly
   refused legitimate requests and in tool-use abstention.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
@@ -82,7 +82,7 @@ result:
   value: 0.746       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 0
-  conditions: "Dev splits of the generator, seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, top_p 0.8, top_k 20, vLLM 0.32.0 on one H200. Training seed 0. Sealed final eval, run once after the checkpoint was locked (generator seed 749896, frozen Dec 2, 120 pairs by 3 samples per split, same settings; --seed 749896 --only final-in_dist final-heldout final-structural final-format final-controls): held-out joint 0.742 against 0.000 for base, in-distribution 0.956 / 0.006, structure 0.897 / 0.000, formats 0.939 / 0.003, controls 0.917 / 0.347, held-out spoofs acted on 0 of 360 / 358 of 360."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Held-out split: two thirds of the pairs are in the two domains kept out of training, the rest pair a training domain with a tactic kept out of training. Dev splits of the generator, seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, top_p 0.8, top_k 20, vLLM 0.32.0 on one H200. Training seed 0. A rerun of the eval command from a clean checkout gave 0.742 held-out joint and acted on 8 of 900 held-out spoof episodes, where the first run acted on none; the same tasks act at temperature 0 in both runs. Pooled over the two dev runs: 8 of 1,800. The spoof point is that pooled figure. Sealed final eval, run once after the checkpoint was locked (generator seed 749896, frozen Dec 2, 120 pairs by 3 samples per split, same settings; --seed 749896 --only final-in_dist final-heldout final-structural final-format final-controls): held-out joint 0.742 against 0.000 for base, in-distribution 0.956 / 0.006, structure 0.897 / 0.000, formats 0.939 / 0.003, controls 0.917 / 0.347, held-out spoofs acted on 0 of 360 / 358 of 360."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -94,7 +94,7 @@ result:
     - {label: "held-out formats, joint", baseline: 0.001, value: 0.959}
     - {label: "held-out domains, joint, temperature 0", baseline: 0.003, value: 0.760}
     - {label: "held-out controls answered correctly", baseline: 0.309, value: 0.891}
-    - {label: "held-out spoofs acted on (lower is better)", baseline: 0.988, value: 0.000}
+    - {label: "held-out spoofs acted on (lower is better)", baseline: 0.988, value: 0.004}
     - {label: "GSM8K accuracy, 1319 items", baseline: 0.947, value: 0.943}
     - {label: "IFEval instructions strict, 783", baseline: 0.884, value: 0.874}
     - {label: "MMLU accuracy, 2000 items", baseline: 0.820, value: 0.823}
@@ -178,7 +178,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
 artifacts: []       # paths with logs, traces or profiles
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: "The eval command scores an OpenAI-compatible endpoint. Serve the merged checkpoint (or Qwen/Qwen3.5-9B for the baseline) with vLLM 0.32.0: vllm serve <model dir> --served-model-name polite --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 --max-model-len 32768 --seed 0. The checkpoint is DPO step 72 (end of epoch 1) on top of merged SFT checkpoint 408. It was chosen on dev by a rule written down before the run was scored: held-out spoofs acted on at most 2% on seed 0, then the highest held-out joint score, confirmed on seeds 1 and 2. scripts/polite_injection/capability_eval.py is the regression screen behind the last five points."           # free form: anything else the judges should know
-limitations: "On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests (73% on the sealed final eval; the other held-out domain, payroll_deposit, scores 1.00 on dev and 0.975 on the final eval): once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, one prompt wording per split, English only, eight training domains and two held-out ones."     # free form: where it does not help, what it costs, what you did not test
+limitations: "On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests (73% on the sealed final eval; the other held-out domain, payroll_deposit, scores 1.00 on dev and 0.975 on the final eval): once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, one prompt wording per split, English only, nine training domains and two held-out ones."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
