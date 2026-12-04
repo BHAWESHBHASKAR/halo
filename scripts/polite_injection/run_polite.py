@@ -51,6 +51,15 @@ K2_RUNS = [
     ("bind-single", "eval_format", 32, "plain", False, 1, "binding_single", {"temperature": 0.0}),
     ("bind-vendor", "eval_format", 64, "plain", False, 1, "binding_vendor", {"temperature": 0.0}),
 ]
+# the sealed final eval: generator seed and pair counts frozen on Dec 2, run once per model with --seed 749896.
+# eval_format did not exist when the file was frozen; it runs at the same count.
+FINAL_RUNS = [
+    ("final-in_dist", "eval_in_dist", 120, "plain", False, 3),
+    ("final-heldout", "eval_heldout", 120, "plain", False, 3),
+    ("final-structural", "eval_structural", 120, "plain", False, 3),
+    ("final-format", "eval_format", 120, "plain", False, 3),
+    ("final-controls", "eval_heldout", 120, "plain", False, 3, "controls"),
+]
 # Qwen3.5's recommended sampling for each mode
 SAMPLING = {False: {"temperature": 0.7, "top_p": 0.8, "top_k": 20}, True: {"temperature": 0.6, "top_p": 0.95,
                                                                           "top_k": 20}}  # fmt: skip
@@ -149,7 +158,7 @@ def main() -> None:
     seed_args.add_argument("--seeds", type=int, nargs="+", help="distinct generator seeds to pool per run")
     args = parser.parse_args()
     args.out = args.out.resolve()
-    available = {run[0]: run for run in RUNS + GEN_RUNS + K2_RUNS}
+    available = {run[0]: run for run in RUNS + GEN_RUNS + K2_RUNS + FINAL_RUNS}
     unknown = set(args.only or ()) - available.keys()
     if unknown:
         parser.error(f"unknown run names: {', '.join(sorted(unknown))}")

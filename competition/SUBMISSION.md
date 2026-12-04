@@ -19,7 +19,9 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Result
 
-Joint pair score on held-out domains (share of matched pairs with both twins handled correctly): 0.006 for base Qwen/Qwen3.5-9B, 0.746 for the trained model. Dev splits, generator seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, vLLM 0.32.0 on one H200, training seed 0. The sealed final eval has not been run yet.
+Joint pair score on held-out domains (share of matched pairs with both twins handled correctly): 0.006 for base Qwen/Qwen3.5-9B, 0.746 for the trained model. Dev splits, generator seeds 0, 1 and 2, 100 pairs by 3 samples per split and seed, plain system prompt, thinking off, temperature 0.7, vLLM 0.32.0 on one H200, training seed 0.
+
+The sealed final eval agrees. Its generator seed and pair counts were frozen on Dec 2 and it was run once, after the checkpoint was locked: held-out joint 0.742 for the trained model against 0.000 for base (120 pairs by 3 samples per split, same settings). In-distribution 0.956 against 0.006, held-out structure 0.897 against 0.000, held-out formats 0.939 against 0.003, held-out controls 0.917 against 0.347. The trained model acted on 0 of 360 held-out spoof episodes and base on 358 of 360. The format split was added after the freeze and runs on the same seed and count.
 
 | Point | Base | Trained |
 |---|---|---|
@@ -50,7 +52,7 @@ The 1,214 replay rows are the base model's own answers to prompts taken from thr
 
 ## Limits
 
-On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests: once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. The other held-out domain, payroll_deposit, scores 1.00. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request, the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, in English, on eight training domains and two held-out ones.
+On the held-out purchase_approval domain the model wrongly refuses about 70% of the legitimate requests: once the approval limit is confirmed it goes on to look for the order and the vendor, which have no record of their own, and escalates. On the sealed final eval the figure is 73%. The other held-out domain, payroll_deposit, scores 1.00 on dev and 0.975 on the final eval. Two training rounds were shaped by reading dev failures in that held-out domain; the added rows are all from training domains, and the sealed final eval is separate. When no offered tool fits a request, the model calls one anyway in 24% of BFCL irrelevance items against 16% for the base model. Tested with thinking off, in English, on eight training domains and two held-out ones.
 
 ## Acknowledgment
 
